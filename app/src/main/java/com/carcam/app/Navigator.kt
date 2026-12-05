@@ -213,7 +213,7 @@ class Navigator(
 }
 
 object BuildInfo {
-    const val VERSION = "0.38"
+    const val VERSION = "0.39"
 }
 
 /** Spoken directions through the phone's own text-to-speech, lowering music while talking. */

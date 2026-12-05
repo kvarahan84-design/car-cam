@@ -229,6 +229,17 @@ private fun Driving(
     }
 }
 
+/** Which way the car is heading, in words. */
+@Composable
+private fun Compass(heading: Float) {
+    Text(
+        DriveStats.compass(heading), color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Accent.copy(alpha = .14f))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColumnScope.FullPanel(
     state: CamState, drive: DriveState, nav: NavState, phone: Phone, units: Units, now: Date, free: Long,
@@ -243,16 +254,10 @@ private fun ColumnScope.FullPanel(
         }
         Box(Modifier.padding(horizontal = 12.dp).width(1.dp).fillMaxHeight().background(Edge))
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(time, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("  $date", color = Dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                drive.heading?.let {
-                    Text(
-                        DriveStats.compass(it), color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Accent.copy(alpha = .14f))
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
+            // What does not fit beside its neighbour goes below it: nothing here is ever cut short.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(time, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterVertically))
+                Text(date, color = Dim, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterVertically))
             }
             Text(
                 drive.place ?: if (drive.fix == null) "Searching for GPS" else "Unnamed road",
@@ -260,10 +265,15 @@ private fun ColumnScope.FullPanel(
             )
             val locked = drive.live && drive.fix?.approximate == false
             val fix = drive.fix
-            if (locked && fix != null) Text("%.5f, %.5f".format(Locale.US, fix.lat, fix.lon), color = Dim, fontSize = 12.sp)
-            else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(satelliteText(drive), color = Amber, fontSize = 12.sp, lineHeight = 15.sp, modifier = Modifier.weight(1f))
-                RefreshButton(drive.refreshing, refresh)
+            if (locked && fix != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("%.5f, %.5f".format(Locale.US, fix.lat, fix.lon), color = Dim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                drive.heading?.let { Compass(it) }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(satelliteText(drive), color = Amber, fontSize = 12.sp, lineHeight = 15.sp, modifier = Modifier.weight(1f))
+                    RefreshButton(drive.refreshing, refresh)
+                }
+                drive.heading?.let { Compass(it) }
             }
         }
     }
