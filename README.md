@@ -4,6 +4,23 @@ A dashcam app for an Android 10+ phone and a USB (UVC) camera. Plug the cam in, 
 a charger if wanted, and it shows the road and records it, with free turn-by-turn navigation underneath.
 No account, no subscription, no paid service.
 
+## Primary use case
+
+A phone used as the car's dashcam and navigator at the same time.
+
+**Setup:** a USB camera on the windshield, plugged with the car's USB-C charger into a hub, and the
+hub into the phone.
+
+1. Get in and plug the phone into the hub. Car Cam opens, shows the road and starts recording.
+2. Drive. Search for a place and follow the directions under the live picture. Opening another app
+   leaves the picture in a small floating window, still recording.
+3. Arrive and unplug. The video is saved, and the next plug-in starts a new one.
+4. Later, find the drive in the recordings list: play it, save a moment as a photo, trim and share
+   a piece, or see the trip on a map.
+
+Recording starts by itself while **Record automatically** is on (the default). Nothing old is ever
+deleted to make room: when storage runs out the app says **No space** and you choose what to delete.
+
 ## Screenshots
 
 Taken on an emulator with no cam attached, a made-up location in San Francisco and drawn sample
