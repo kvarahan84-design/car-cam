@@ -13,12 +13,19 @@ This first version tests the part everything else depends on: preview, recording
 - Writes the date and time, speed, street, coordinates and battery (with a bolt while charging)
   into the top left of the video itself.
 - Writes continuously to `Movies/CarCam/yyyy-MM-dd_HH-mm-ss.mp4` as fragmented MP4.
-- After a recording ends it is copied (not recompressed) into an ordinary MP4, so the gallery
-  shows its length and can skip through it. Needs free space about the size of that video.
+- A recording is made into an ordinary MP4, with its length and skipping, the moment it ends: an
+  index is added in place, without copying, so even a long drive takes a moment and needs next to no room.
+- A video cut off by anything else is finished the same way: when the app next starts, right after an
+  app update or a restart of the phone, or about a minute or two after the app dies while recording.
+  What was recorded is written to storage every two seconds, so a flat battery loses only the last
+  moments. After a force stop from Android's settings, nothing runs until the app is opened again.
+- While navigating, the bar at the bottom names the destination.
 - Home and Work show only once set. Any result or recent place can be saved as either from its menu, without starting a route; their own menu changes or removes them. Recent places can be removed from the list.
 - A star on any result or recent place adds it to the favourites, shown as badges under the search that swipe sideways: tap to go, hold to remove.
 - On the main screen, leaving takes two presses of back; the app then waits behind the others and carries on recording.
 - Until GPS has a reading, the map shows where the car last was, labelled as such.
+- A camera button on the live picture saves a photo at the cam's own size, with the same details written on it.
+- In the player the picture can be pinched larger, and any moment saved as a photo (the whole picture, not just the zoomed part). Photos go to `Pictures/CarCam`.
 - Recordings are listed by day, latest saved on top (a trimmed piece counts from when it was saved).
 - The list can be sorted by date or size (tap again to reverse). Select, or hold a video, to tick several and delete them together. Protected videos and the one being recorded are left alone.
 - Each video can be played inside the app (drag bar, 10 s and 1 min steps, 0.5× to 4× speed), shared, protected, deleted (after asking), trimmed
@@ -38,6 +45,8 @@ This first version tests the part everything else depends on: preview, recording
 - Audio on/off at any moment, off by default. Choose **Phone mic** or **Cam mic** in the settings;
   if the cam offers no microphone, the phone's is used and the screen says so.
 - Keeps recording in split screen and in the background.
+- Opening another app while recording leaves the live picture in a small floating window, with a
+  blinking dot and the speed; tap it to come back. Closing that window does not stop the recording.
 - Without a GPS lock, a **Refresh** button restarts the position search.
 - Navigation sound settings: spoken directions on/off, ahead and at the turn or at the turn only,
   voice volume and speed, what happens to music, and a test button.

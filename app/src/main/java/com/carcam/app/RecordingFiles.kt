@@ -34,8 +34,8 @@ data class SavedRecording(
 /** Recordings live in Movies/CarCam, where the gallery shows them. */
 object RecordingFiles {
     private const val FOLDER = "CarCam"
-    /** Twice, as the first may have been cut short by the phone switching off. */
-    private const val MOST_TRIES = 2
+    /** More than once, as an attempt may be cut short by the phone switching off. */
+    private const val MOST_TRIES = 3
 
     fun create(context: Context): NewRecording {
         val name = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date()) + ".mp4"
@@ -46,6 +46,8 @@ object RecordingFiles {
             // Deliberately not marked "pending": a half-written file must stay visible if
             // the app is killed, and Android deletes abandoned pending files.
         }
+        // Claimed before it exists, so that nothing can take it for a video that was cut off.
+        Leftovers.writing.add(name)
         val resolver = context.contentResolver
         val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
             ?: error("the phone would not create a video file")
@@ -98,20 +100,17 @@ object RecordingFiles {
         runCatching { context.contentResolver.loadThumbnail(uri, Size(320, 180), null) }.getOrNull()
 
     /**
-     * Recordings that never got finished, because the app or the phone died: still showing no
-     * length, and untouched for a minute. Each is tried once. Call off the main thread.
+     * Videos still showing no length: cut off before they were finished, unless this run of the
+     * app is writing them. Call off the main thread.
      */
     fun unfinished(context: Context): List<Pair<Uri, String>> {
         val tried = tries(context)
-        val idleBefore = System.currentTimeMillis() / 1000 - 60
         val found = ArrayList<Pair<Uri, String>>()
         context.contentResolver.query(
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME),
-            "${MediaStore.Video.Media.RELATIVE_PATH} LIKE ? AND " +
-                "IFNULL(${MediaStore.Video.Media.DURATION}, 0) = 0 AND " +
-                "${MediaStore.Video.Media.DATE_MODIFIED} < ?",
-            arrayOf("%/$FOLDER/", idleBefore.toString()), null,
+            "${MediaStore.Video.Media.RELATIVE_PATH} LIKE ? AND IFNULL(${MediaStore.Video.Media.DURATION}, 0) = 0",
+            arrayOf("%/$FOLDER/"), null,
         )?.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(1)

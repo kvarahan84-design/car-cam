@@ -1,6 +1,7 @@
 package com.carcam.app
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -14,6 +15,7 @@ import android.os.Bundle
 import android.graphics.Color
 import android.os.IBinder
 import android.os.SystemClock
+import android.util.Rational
 import android.view.MotionEvent
 import kotlinx.coroutines.delay
 import android.view.WindowManager
@@ -35,6 +37,8 @@ class MainActivity : ComponentActivity() {
     private var cameraAllowed by mutableStateOf(false)
     private var battery by mutableStateOf(BatteryInfo())
     private var inSplit by mutableStateOf(false)
+    /** Shrunk to the small window that floats over other apps. */
+    private var floating by mutableStateOf(false)
     private var locationAllowed by mutableStateOf(false)
     private val locationPermissions =
         arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -158,6 +162,37 @@ class MainActivity : ComponentActivity() {
         inSplit = isInMultiWindowMode
     }
 
+    /**
+     * While recording, opening another app leaves the picture in a small window over it. From
+     * Android 12 the phone does that itself once told it may; before, it has to be asked.
+     */
+    private fun allowFloating(recording: Boolean, ratio: Rational) {
+        val params = PictureInPictureParams.Builder().setAspectRatio(ratio)
+        if (Build.VERSION.SDK_INT >= 31) params.setAutoEnterEnabled(recording).setSeamlessResizeEnabled(false)
+        runCatching { setPictureInPictureParams(params.build()) }
+    }
+
+    @Composable
+    private fun Floating(running: RecorderService) {
+        val state by running.state.collectAsState()
+        val mode = state.camera
+        val ratio = if (mode != null) Rational(mode.width, mode.height) else Rational(16, 9)
+        LaunchedEffect(state.recording, ratio) { allowFloating(state.recording, ratio) }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31 && service?.state?.value?.recording == true) {
+            runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        floating = isInPictureInPictureMode
+        service?.floating(isInPictureInPictureMode)
+    }
+
     override fun onDestroy() {
         if (bound) {
             service?.hidePreview()
@@ -198,8 +233,9 @@ class MainActivity : ComponentActivity() {
                 running == null -> Centered("Starting…")
                 else -> {
                     Dimming(running)
+                    Floating(running)
                     CarCamScreen(
-                        running, Phone(battery, inSplit),
+                        running, Phone(battery, inSplit, floating),
                         Actions(::toggleMic, running::setCamMic, { askLocation.launch(locationPermissions) }, locationAllowed),
                     )
                 }

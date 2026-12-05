@@ -276,13 +276,10 @@ private fun Detail(
                     running.watching.value = true
                     onDispose { running.watching.value = false }
                 }
-                Player(item.uri, marks, Modifier.fillMaxWidth())
+                Player(item.uri, item.name, marks, Modifier.fillMaxWidth())
             }
             Part.OVERVIEW -> Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 Still(item.uri, 0, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(enabled = ready) { part = Part.PLAY })
-                item.info?.let {
-                    Text("Top speed ${units.speed(it.drive.topSpeed)} ${units.speedName}", color = Dim, fontSize = 12.sp)
-                }
                 if (item.seconds == null && !busy) {
                     Notice("This video was cut off before it could be finished, so it can't be skipped through yet.", Amber)
                     Action("Finish saving it now") { running.finishNow(item) }

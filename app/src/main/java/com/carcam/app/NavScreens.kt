@@ -103,6 +103,13 @@ fun TripBar(nav: NavState, units: Units, voice: (Boolean) -> Unit, end: () -> Un
         Column(Modifier.weight(1f)) {
             val progress = nav.progress
             if (nav.phase == NavPhase.DRIVING && progress != null) {
+                // Where this is going, so that it never has to be remembered.
+                nav.to?.let {
+                    Text(
+                        "To " + listOf(it.name, it.detail).filter(String::isNotBlank).joinToString(", "),
+                        color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text("${minutes(progress.secondsLeft)} · ${units.distance(progress.metersLeft)}", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text("Arrive about ${arrival(progress.secondsLeft)} without traffic", color = Dim, fontSize = 11.sp, maxLines = 1)
             } else {

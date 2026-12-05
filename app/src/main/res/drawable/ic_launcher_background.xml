@@ -3,8 +3,14 @@
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <path android:pathData="M0,0h108v108H0z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="108" android:endY="108"
-                android:startColor="#243247" android:endColor="#070A0F" />
+            <gradient android:type="linear" android:startX="30" android:startY="10" android:endX="80" android:endY="100"
+                android:startColor="#251A63" android:endColor="#080A18" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0h108v108H0z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54" android:centerY="56" android:gradientRadius="40"
+                android:startColor="#997C4DFF" android:endColor="#007C4DFF" />
         </aapt:attr>
     </path>
 </vector>

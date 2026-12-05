@@ -76,7 +76,7 @@ internal fun Modifier.card(radius: Dp = 16.dp) =
 internal fun Icon(id: Int, color: Color = Color.White, size: Dp = 18.dp) =
     Image(painterResource(id), null, Modifier.size(size), colorFilter = ColorFilter.tint(color))
 
-data class Phone(val battery: BatteryInfo, val inSplit: Boolean)
+data class Phone(val battery: BatteryInfo, val inSplit: Boolean, val floating: Boolean = false)
 
 class Actions(
     val mic: (Boolean) -> Unit,
@@ -94,7 +94,8 @@ fun CarCamScreen(running: RecorderService, phone: Phone, actions: Actions) {
     if (page != Page.DRIVE) BackHandler(onBack = back)
     val settings by running.settings.collectAsState()
     val units = remember(settings.speedUnit) { settings.units(Locale.getDefault().country) }
-    when (page) {
+    // The small floating window only ever shows the picture.
+    when (if (phone.floating) Page.DRIVE else page) {
         Page.DRIVE -> Driving(running, phone, actions, units, { page = Page.RECORDINGS }) { page = Page.SETTINGS }
         Page.RECORDINGS -> Recordings(running, units, back)
         Page.SETTINGS -> SettingsScreen(running, actions, back)
@@ -117,7 +118,7 @@ private fun Driving(
     var searching by remember { mutableStateOf(false) }
     /** Set while asking whether to start (true) or stop (false) recording. */
     var asking by remember { mutableStateOf<Boolean?>(null) }
-    if (searching) BackHandler { searching = false } else LeaveOnSecondBack()
+    if (searching) BackHandler { searching = false } else LeaveOnSecondBack(state)
     val go = { place: Place -> searching = false; running.navigate(place) }
     val context = LocalContext.current
     val refresh: () -> Unit = {
@@ -144,38 +145,51 @@ private fun Driving(
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
         val mode = state.camera
         val ratio = if (mode != null) mode.width.toFloat() / mode.height else 16f / 9f
-        val small = maxHeight < 360.dp && !searching
+        val floating = phone.floating
+        val small = floating || maxHeight < 360.dp && !searching
         val full = !phone.inSplit && maxHeight >= 620.dp
-        val videoHeight = if (searching) minOf(maxWidth / ratio, maxHeight * 0.28f) else if (small) maxHeight else minOf(maxWidth / ratio, maxHeight * 0.58f, maxHeight - 168.dp)
+        val videoHeight = if (floating) maxHeight else if (searching) minOf(maxWidth / ratio, maxHeight * 0.28f) else if (small) maxHeight else minOf(maxWidth / ratio, maxHeight * 0.58f, maxHeight - 168.dp)
         val pictureWidth = minOf(maxWidth, videoHeight * ratio)
         val pictureHeight = minOf(videoHeight, maxWidth / ratio)
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(videoHeight).background(Color.Black), Alignment.Center) {
                 Preview(running, Modifier.size(pictureWidth, pictureHeight))
-                if (mode == null && !state.noSpace) NoPicture(state, units, small)
-                val warning = if (state.noSpace) NO_SPACE
-                else if (state.hot) "The phone is very hot, so the screen is dimmed." else null
-                warning?.let { Box(Modifier.padding(horizontal = 24.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xE6000000))) { Notice(it, Amber) } }
-                if (small && nav.active) TurnBanner(nav, units, Modifier.align(Alignment.TopCenter).padding(top = 52.dp, start = 8.dp, end = 8.dp))
-                if (!small && !full && !searching && !nav.active) NavigateButton(Modifier.align(Alignment.BottomStart)) { searching = true }
-                if (state.recording) RecordBadge(state, Modifier.align(Alignment.TopStart)) { asking = false }
-                else if (mode != null) SmallPill(Modifier.align(Alignment.TopStart).semantics { contentDescription = "Record" }, { asking = true }) {
-                    Dot(Red)
-                    Text("Record", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                }
-                if (!small) Row(Modifier.align(Alignment.TopEnd)) {
-                    CircleButton(R.drawable.ic_list, "Recordings", openList)
-                    CircleButton(R.drawable.ic_settings, "Settings", openSettings)
-                }
-                if (small) Pill(Modifier.align(Alignment.BottomStart)) {
-                    Text(speedText(drive, units), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-                    Text("${units.speedName} · ${percent(phone.battery)}", color = Color.White, fontSize = 12.sp)
-                }
-                Row(Modifier.align(Alignment.BottomEnd), verticalAlignment = Alignment.CenterVertically) {
-                    SoundButton(state.micOn, actions.mic, Modifier)
+                if (floating) {
+                    if (state.recording) Box(Modifier.align(Alignment.TopStart).padding(6.dp)) {
+                        Dot(if (state.seconds % 2 == 0L) Red else Red.copy(alpha = .25f))
+                    }
+                    Text(
+                        "${speedText(drive, units)} ${units.speedName}", color = Color.White, fontSize = 11.sp,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
+                            .clip(RoundedCornerShape(6.dp)).background(Shade).padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                } else {
+                    if (mode == null && !state.noSpace) NoPicture(state, units, small)
+                    val warning = if (state.noSpace) NO_SPACE
+                    else if (state.hot) "The phone is very hot, so the screen is dimmed." else null
+                    warning?.let { Box(Modifier.padding(horizontal = 24.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xE6000000))) { Notice(it, Amber) } }
+                    if (small && nav.active) TurnBanner(nav, units, Modifier.align(Alignment.TopCenter).padding(top = 52.dp, start = 8.dp, end = 8.dp))
+                    if (!small && !full && !searching && !nav.active) NavigateButton(Modifier.align(Alignment.BottomStart)) { searching = true }
+                    if (state.recording) RecordBadge(state, Modifier.align(Alignment.TopStart)) { asking = false }
+                    else if (mode != null) SmallPill(Modifier.align(Alignment.TopStart).semantics { contentDescription = "Record" }, { asking = true }) {
+                        Dot(Red)
+                        Text("Record", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                    if (!small) Row(Modifier.align(Alignment.TopEnd)) {
+                        CircleButton(R.drawable.ic_list, "Recordings", openList)
+                        CircleButton(R.drawable.ic_settings, "Settings", openSettings)
+                    }
+                    if (small) Pill(Modifier.align(Alignment.BottomStart)) {
+                        Text(speedText(drive, units), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${units.speedName} · ${percent(phone.battery)}", color = Color.White, fontSize = 12.sp)
+                    }
+                    Row(Modifier.align(Alignment.BottomEnd), verticalAlignment = Alignment.CenterVertically) {
+                        if (mode != null) PictureButton(R.drawable.ic_camera, "Take a photo", tapped = running::takePhoto)
+                        SoundButton(state.micOn, actions.mic, Modifier)
+                    }
                 }
             }
-            if (searching) {
+            if (searching && !floating) {
                 SearchPanel(drive.fix, units, go, { searching = false }, Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp))
             } else if (!small) {
                 Column(
@@ -411,14 +425,20 @@ private fun Dot(color: Color) = Box(Modifier.size(9.dp).clip(CircleShape).backgr
  * lose the picture. A second puts the app behind the others, where it carries on recording.
  */
 @Composable
-private fun LeaveOnSecondBack() {
+private fun LeaveOnSecondBack(state: CamState) {
     val context = LocalContext.current
     var warnedAt by remember { mutableLongStateOf(0L) }
+    val current by rememberUpdatedState(state)
     BackHandler {
         val now = android.os.SystemClock.elapsedRealtime()
         if (warnedAt != 0L && now - warnedAt < 2_000) {
             warnedAt = 0
-            (context as? android.app.Activity)?.moveTaskToBack(true)
+            val activity = context as? android.app.Activity
+            // While recording the picture stays on, in the small window.
+            val shrunk = current.recording && runCatching {
+                activity?.enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().build())
+            }.getOrNull() == true
+            if (!shrunk) activity?.moveTaskToBack(true)
         } else {
             warnedAt = now
             android.widget.Toast.makeText(context, "Press back again to leave", android.widget.Toast.LENGTH_SHORT).show()
@@ -480,16 +500,28 @@ private fun RecordBadge(state: CamState, modifier: Modifier, tapped: () -> Unit)
     }
 }
 
-/** Sound on or off. Which microphone is chosen in the settings. */
+/** Sound on or off. */
 @Composable
 private fun SoundButton(on: Boolean, set: (Boolean) -> Unit, modifier: Modifier) {
+    PictureButton(
+        if (on) R.drawable.ic_mic else R.drawable.ic_mic_off,
+        if (on) "Audio on. Tap to turn off" else "Audio off. Tap to turn on",
+        modifier, if (on) Color(0xFF15803D) else Shade,
+    ) { set(!on) }
+}
+
+/** The round buttons along the bottom of the picture. */
+@Composable
+private fun PictureButton(
+    icon: Int, description: String, modifier: Modifier = Modifier, fill: Color = Shade, tapped: () -> Unit,
+) {
     Box(
-        modifier.padding(8.dp).size(44.dp).clip(CircleShape).background(if (on) Color(0xFF15803D) else Shade)
+        modifier.padding(horizontal = 4.dp, vertical = 8.dp).size(44.dp).clip(CircleShape).background(fill)
             .border(1.dp, Hairline, CircleShape)
-            .clickable { set(!on) }
-            .semantics { contentDescription = if (on) "Audio on. Tap to turn off" else "Audio off. Tap to turn on" },
+            .clickable(onClick = tapped)
+            .semantics { contentDescription = description },
         Alignment.Center,
-    ) { Icon(if (on) R.drawable.ic_mic else R.drawable.ic_mic_off, size = 22.dp) }
+    ) { Icon(icon, size = 22.dp) }
 }
 
 @Composable

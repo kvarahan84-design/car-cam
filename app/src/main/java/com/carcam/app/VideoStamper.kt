@@ -267,7 +267,7 @@ class VideoStamper(
  * Draws the details as small see-through lettering with a soft shadow and no box behind it, so
  * that the road stays visible; the shadow keeps it readable against a bright sky.
  */
-private class StampPainter(videoWidth: Int, videoHeight: Int) {
+internal class StampPainter(videoWidth: Int, videoHeight: Int) {
     private val unit = videoHeight / 44f
     val width = minOf((videoHeight * 0.85f).toInt(), videoWidth)
     val height = (unit * 6.7f).toInt()

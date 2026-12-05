@@ -12,8 +12,8 @@ android {
         applicationId = "com.carcam.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.32"
+        versionCode = 38
+        versionName = "0.38"
     }
 
     buildFeatures { compose = true }

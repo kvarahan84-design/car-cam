@@ -12,53 +12,30 @@ import android.provider.MediaStore
 import androidx.media3.common.util.MediaFormatUtil
 import androidx.media3.muxer.BufferInfo
 import androidx.media3.muxer.Mp4Muxer
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 
-private const val SPARE_BYTES = 500L * 1024 * 1024
-
 /**
- * Recordings are written as fragmented MP4 so that they survive anything, but phones show
- * such a file as zero seconds long and cannot skip through it. Once a recording is over it is
- * copied, without compressing again, into an ordinary MP4 under the same name. The original
- * is removed only after the copy has been checked.
- *
- * The same pass picks up recordings left behind when the app or the phone died.
+ * Recordings are written as fragmented MP4 so that they survive anything, but phones show such a
+ * file as zero seconds long and cannot skip through it. [Mp4Sealer] makes it an ordinary video
+ * in place, as soon as it is over: closed, or left behind by whatever cut it off.
  */
 object Finisher {
-    /** Whether there is space for the copy, which is about as big as the video itself. */
-    fun hasRoom(context: Context, uri: Uri): Boolean = runCatching {
-        val size = context.contentResolver.openFileDescriptor(uri, "r")!!.use { it.statSize }
-        RecordingFiles.freeBytes() >= size + SPARE_BYTES
-    }.getOrDefault(true)
-
-    /** Returns the finished file, or null if the original was left as it is. */
-    fun finish(context: Context, uri: Uri, name: String): Uri? {
-        val resolver = context.contentResolver
-        var copy: Uri? = null
-        try {
-            val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, "finishing_$name")
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/CarCam")
-                put(MediaStore.Video.Media.IS_PENDING, 1) // Android clears it up if we die here
-            }
-            val made = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return null
-            copy = made
-            val seconds = resolver.openFileDescriptor(made, "rw")!!.use { target ->
-                FileOutputStream(target.fileDescriptor).use { copySamples(context, uri, it) }
-            }
-            check(lengthMs(context, made) >= (seconds * 1000 * 0.95).toLong()) { "the copy is too short" }
-            resolver.update(made, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-            copy = null // from here on the copy is the one to keep
-            resolver.delete(uri, null, null)
-            resolver.update(made, ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, name) }, null, null)
-            return made
-        } catch (e: Throwable) { // running out of memory must not take the app down
-            Journal.note(context, "finishing $name", e)
-            copy?.let { RecordingFiles.delete(context, it) }
-            return null
+    /** False if the file could not be finished; it is then left playable as it was. Blocks. */
+    @Synchronized
+    fun finish(context: Context, uri: Uri, name: String): Boolean = try {
+        // Closing the file is what makes the phone look at it again and learn its length.
+        context.contentResolver.openFileDescriptor(uri, "rw")!!.use { file ->
+            val result = Mp4Sealer.seal(
+                FileInputStream(file.fileDescriptor).channel, FileOutputStream(file.fileDescriptor).channel,
+            )
+            if (result == Mp4Sealer.Result.SEALED) Journal.note(context, "finished $name")
+            result != Mp4Sealer.Result.NOTHING_RECORDED
         }
+    } catch (e: Throwable) { // running out of memory must not take the app down
+        Journal.note(context, "finishing $name", e)
+        false
     }
 
     /**

@@ -27,6 +27,7 @@ private const val TAG = "CarCam"
 private const val SAMPLE_RATE = 44_100
 private const val CHUNK_SAMPLES = 1024
 private const val FRAGMENT_MS = 1_000L
+private const val SAVE_EVERY_MS = 2_000L
 
 /**
  * One recording file. Frames drawn on [surface] are compressed and written as they arrive,
@@ -84,6 +85,7 @@ class SegmentRecorder(
     @Volatile private var stopping = false
 
     private val videoThread: Thread
+    private val saveThread: Thread
     private val audioInThread: Thread
     private val audioOutThread: Thread
 
@@ -118,11 +120,14 @@ class SegmentRecorder(
         videoThread = thread(name = "video-out") { drain(video, isVideo = true) }
         audioOutThread = thread(name = "audio-out") { drain(audio, isVideo = false) }
         audioInThread = thread(name = "audio-in") { feedAudio() }
+        saveThread = thread(name = "save") { keepSaved() }
     }
 
     /** Writes what is left and closes the file. Blocks briefly; call off the main thread. */
     fun stop() {
         stopping = true
+        saveThread.interrupt()
+        saveThread.join(2_000)
         audioInThread.join(2_000)
         stamper.stopDrawing()
         runCatching { video.signalEndOfInputStream() }
@@ -140,6 +145,21 @@ class SegmentRecorder(
         audio.release()
         stamper.release()
         encoderSurface.release()
+    }
+
+    /**
+     * What has been written is only safe once it is out of the phone's memory and in storage:
+     * without this a battery running out could take the last half minute with it.
+     */
+    private fun keepSaved() {
+        while (!stopping) {
+            try {
+                Thread.sleep(SAVE_EVERY_MS)
+            } catch (e: InterruptedException) {
+                return
+            }
+            runCatching { output.fd.sync() }
+        }
     }
 
     /** Asks for a fresh full picture, so that the file resumes cleanly after a gap. */

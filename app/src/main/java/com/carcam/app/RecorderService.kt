@@ -19,24 +19,27 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
+import android.widget.Toast
 import com.herohan.uvcapp.CameraException
 import com.herohan.uvcapp.CameraHelper
 import com.herohan.uvcapp.ICameraHelper
-import android.os.SystemClock
 import com.serenegiant.usb.Size
 import com.serenegiant.usb.UVCCamera
 import com.serenegiant.usb.UVCParam
 import com.serenegiant.utils.UVCUtils
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 private const val TAG = "CarCam"
 private const val CHANNEL = "recording"
 private const val NOTICE_ID = 1
+private const val SNAPSHOT_TIMEOUT_MS = 3_000L
 private const val RECONNECT_GRACE_MS = 10_000L
 /** The wake lock is taken for this long and renewed well before it runs out, however long the ride. */
 private const val AWAKE_MS = 60 * 60_000L
@@ -116,14 +119,22 @@ class RecorderService : Service() {
     private var helper: CameraHelper? = null
     private var recorder: SegmentRecorder? = null
     private var current: NewRecording? = null
-    /** Videos being written or closed: they look unfinished, and must be left alone. */
-    private val writing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val trips by lazy { TripFiles(this) }
     private var tracked = -1L
     private var preview: Surface? = null
     private var previewAdded = false
     private lateinit var lastSpot: LastSpot
     private var cameraOpen = false
+    private var isFloating = false
+    private var floatingEndedAt = 0L
+    /** When the job that finishes this video, should the app die, was last put off. */
+    private var watchedAt = 0L
+    /** The photo being taken. */
+    private var snapshot: Snapshot? = null
+    private val snapshotExpired = Runnable {
+        endSnapshot()
+        say(Photos.FAILED)
+    }
     /** The cam that is plugged in. */
     private var plugged: UsbDevice? = null
     /** The size setting the open cam was asked for. */
@@ -180,6 +191,10 @@ class RecorderService : Service() {
                 }
                 r.stamp = stampNow()
                 if (cameraOpen) checkPicture(r)
+                if (SystemClock.elapsedRealtime() - watchedAt >= 30_000) {
+                    watchedAt = SystemClock.elapsedRealtime()
+                    Leftovers.watch(this@RecorderService)
+                }
             }
             val now = SystemClock.elapsedRealtime()
             if (now - spaceReadAt >= 2_000) {
@@ -249,8 +264,6 @@ class RecorderService : Service() {
         main.post(tick)
         getSystemService(PowerManager::class.java).addThermalStatusListener(mainExecutor, heat)
         finishLeftOvers()
-        // A video cut off just before this start looks too fresh to touch for a minute.
-        main.postDelayed(::finishLeftOvers, 90_000)
     }
 
     /** True while a video is being watched in the app. */
@@ -258,28 +271,11 @@ class RecorderService : Service() {
 
     /** Finishes a video that was cut off, when asked to from its page. */
     fun finishNow(video: SavedRecording) {
-        if (video.name in writing) return
-        finisher.execute {
-            // Another pass may have finished it meanwhile, which takes the old file away.
-            val there = RecordingFiles.list(this).any { it.uri == video.uri && it.seconds == null }
-            if (there && Finisher.hasRoom(this, video.uri)) {
-                RecordingFiles.noteTry(this, video.name)
-                Finisher.finish(this, video.uri, video.name)
-            }
-        }
+        if (video.name in Leftovers.writing) return
+        finisher.execute { Leftovers.finish(this, video.uri, video.name) }
     }
 
-    private fun finishLeftOvers() = finisher.execute {
-        RecordingFiles.unfinished(this).forEach { (uri, name) -> if (name !in writing) tidy(uri, name) }
-    }
-
-    private fun tidy(uri: android.net.Uri, name: String) {
-        // Without room for the copy the video is left as it is, to be tried again later.
-        if (!Finisher.hasRoom(this, uri)) return
-        // Counted before starting, so that a video which brings the app down is not tried for ever.
-        RecordingFiles.noteTry(this, name)
-        if (Finisher.finish(this, uri, name) == null) RecordingFiles.giveUpFinishing(this, name)
-    }
+    private fun finishLeftOvers() = finisher.execute { Leftovers.finishAll(this) }
 
     /** Turns a closed recording into an ordinary video, keeping the phone awake meanwhile. */
     private fun finishFile(file: NewRecording) {
@@ -288,7 +284,7 @@ class RecorderService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "carcam:finishing")
             .apply { acquire(30 * 60 * 1000L) }
         finisher.execute {
-            tidy(file.uri, file.name)
+            Leftovers.finish(this, file.uri, file.name)
             main.post {
                 finishing--
                 if (awake.isHeld) awake.release()
@@ -312,11 +308,25 @@ class RecorderService : Service() {
         return START_NOT_STICKY
     }
 
+    /** The app has shrunk to its small window, or left it. */
+    fun floating(on: Boolean) {
+        if (isFloating && !on) floatingEndedAt = SystemClock.elapsedRealtime()
+        isFloating = on
+    }
+
     /**
      * Swiping the app away is deliberate, unlike a stray touch: save the video and give the
      * camera back, so that other apps can use it. Switching apps or split screen never comes here.
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
+        // Closing the small window only puts the picture away; the recording carries on.
+        if (isFloating || floatingEndedAt != 0L && SystemClock.elapsedRealtime() - floatingEndedAt < 2_000) {
+            isFloating = false
+            floatingEndedAt = 0
+            screenVisible = false
+            Journal.note(this, "small window closed")
+            return
+        }
         Journal.note(this, "app swiped away: saving and releasing the cam")
         cancelRetries()
         main.removeCallbacks(restart)
@@ -472,6 +482,44 @@ class RecorderService : Service() {
         // The size may have been changed while the last video was being recorded.
         if (openedFor != chosen.resolution) reopenCamera() else startOrResume()
     }
+
+    /** Saves what the cam sees now as a photo, with the same details written on it as a video. */
+    fun takePhoto() {
+        val camera = helper ?: return
+        val mode = state.value.camera ?: return
+        if (!cameraOpen || snapshot != null) return
+        val at = System.currentTimeMillis()
+        val stamp = stampNow()
+        val color = chosen.stampColorOrNone()
+        try {
+            val taking = Snapshot(mode.width, mode.height, main) { picture ->
+                endSnapshot()
+                thread(name = "photo") {
+                    color?.let { Snapshot.write(picture, stamp, it) }
+                    val saved = Photos.save(applicationContext, picture, Photos.snapshotName(at))
+                    main.post { say(if (saved) Photos.SAVED else Photos.FAILED) }
+                }
+            }
+            snapshot = taking
+            camera.addSurface(taking.surface, false)
+            main.postDelayed(snapshotExpired, SNAPSHOT_TIMEOUT_MS)
+        } catch (e: Exception) {
+            Journal.note(this, "taking a photo", e)
+            endSnapshot()
+            say(Photos.FAILED)
+        }
+    }
+
+    private fun endSnapshot() {
+        main.removeCallbacks(snapshotExpired)
+        val done = snapshot ?: return
+        snapshot = null
+        helper?.removeSurface(done.surface)
+        // The library lets go of the surface on its own thread.
+        main.postDelayed({ done.close() }, 500)
+    }
+
+    private fun say(text: String) = Toast.makeText(applicationContext, text, Toast.LENGTH_SHORT).show()
 
     /** Ends and saves the recording because the user said so. */
     fun stopRecording() {
@@ -638,6 +686,7 @@ class RecorderService : Service() {
 
     private fun cameraLost() {
         if (!cameraOpen) return
+        endSnapshot()
         cameraOpen = false
         recorder?.let { helper?.removeSurface(it.surface) }
         preview?.let { if (previewAdded) helper?.removeSurface(it) }
@@ -687,8 +736,7 @@ class RecorderService : Service() {
             made.stampColor = chosen.stampColorOrNone()
             recorder = made
             current = created
-            writing.add(created.name)
-            made.stamp = stampNow()
+                        made.stamp = stampNow()
             stats = DriveStats()
             tracked = -1
             drive.update { it.copy(summary = stats.summary, route = emptyList()) }
@@ -711,6 +759,7 @@ class RecorderService : Service() {
         } catch (e: Exception) {
             Journal.note(this, "starting to record", e)
             file?.let {
+                Leftovers.writing.remove(it.name)
                 runCatching { it.output.close() }
                 RecordingFiles.delete(this, it.uri)
             }
@@ -781,7 +830,7 @@ class RecorderService : Service() {
             }
             main.post {
                 closing--
-                writing.remove(file.name)
+                Leftovers.writing.remove(file.name)
                 state.update {
                     it.copy(
                         savedName = if (empty) null else file.name,
