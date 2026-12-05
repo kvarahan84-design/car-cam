@@ -1,7 +1,25 @@
 # Car Cam
 
-Records a USB (UVC) camera on an Android 10+ phone with USB host support.
-This first version tests the part everything else depends on: preview, recording and unplugging.
+A dashcam app for an Android 10+ phone and a USB (UVC) camera. Plug the cam in, through a hub with
+a charger if wanted, and it shows the road and records it, with free turn-by-turn navigation underneath.
+No account, no subscription, no paid service.
+
+## Screenshots
+
+Taken on an emulator with no cam attached, a made-up location in San Francisco and drawn sample
+videos. Map data © OpenStreetMap contributors.
+
+| Main screen | Search | Navigation |
+|---|---|---|
+| <img src="docs/screenshots/main.png" width="240" alt="Main screen"> | <img src="docs/screenshots/search.png" width="240" alt="Search"> | <img src="docs/screenshots/navigation.png" width="240" alt="Navigation"> |
+
+| Recordings | A video | Player |
+|---|---|---|
+| <img src="docs/screenshots/recordings.png" width="240" alt="Recordings"> | <img src="docs/screenshots/video.png" width="240" alt="A video"> | <img src="docs/screenshots/player.png" width="240" alt="Player"> |
+
+| Settings |
+|---|
+| <img src="docs/screenshots/settings.png" width="240" alt="Settings"> |
 
 ## What it does
 
@@ -98,15 +116,17 @@ Note the "Cam ... fps" line and H.265/H.264 shown on screen, and any orange mess
 
 ## Checked so far
 
-Unit tests for the file timeline, cam mode choice and distance figures. The MP4 writer was also checked once on
-the PC with generated H.264 and AAC: a file with a 6 s cam gap and a copy taken mid-recording
-both decoded without errors. On a Motorola ThinkPhone (Android 16) the cam feed and H.265 recording work, version 0.2 recorded
-at 1920x1080, and version 0.3's finishing step turned two earlier clips into MP4s with a length.
-Version 0.4 got a GPS lock (32 of 47 satellites) with the phone on the PC.
+Unit tests cover the file timeline, finishing cut-off MP4 files, cam mode choice, zoom, file names and
+distance figures.
 
-Open: on a Motorola Edge 2024, version 0.6 made two recordings holding only 2 black frames each,
-so the cam delivered no picture. The cause is not known; version 0.7 retries and logs it.
+On a Motorola Edge 2024 with a USB cam (version 0.38): a stopped recording is finished at once, the
+floating window appears over other apps, and a recording cut off by reinstalling the app was finished
+by itself a few seconds later.
 
-Open: with the cam and hub plugged in, version 0.2 got no GPS fix for over a minute. Interference
-from the hub or cam is suspected, not proven. Version 0.4 shows satellite counts and logs them
-(tag `CarCam`), and falls back to an approximate Wi-Fi/cell position.
+Not yet tried on a real phone: finishing after a flat battery or a crash, the photo button, zooming
+and saving a photo in the player, and a recording of many hours.
+
+Cam brightness and exposure cannot be set: the cam used for testing offers no usable control.
+
+Open: with the cam and hub plugged into the phone, GPS reception can drop badly or give no fix.
+Interference from the hub or cam is suspected, not proven.
